@@ -286,6 +286,16 @@
       const text = document.getElementById("sync-text");
       try {
         const res = await fetch("./status.json", { cache: "no-store" });
+        if (res.status === 404) {
+          badge.className = "badge badge-warn";
+          badge.textContent = "AWAITING SETUP";
+          text.textContent = "No live comparison has run yet. Configure API secrets and run the Compare workflow.";
+          document.getElementById("status-rows").innerHTML =
+            `<tr><td colspan="4" style="color: var(--muted);">Waiting for first comparison run…</td></tr>`;
+          document.getElementById("diff-rows").innerHTML =
+            `<tr><td colspan="2" style="color: var(--muted);">Waiting for first comparison run…</td></tr>`;
+          return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 
