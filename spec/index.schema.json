@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/kreier/photo-diff/main/spec/index.schema.json",
+  "title": "photo-diff Index API Payload",
+  "description": "Shared contract for kreier/bilder and kreier/photo-gc GET /api/v1/index responses (summary and full/delta modes).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "source",
+    "generated_at",
+    "mode"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Contract version implemented by the response."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "examples": [
+        "bilder",
+        "photo-gc"
+      ],
+      "description": "Logical identifier of the index implementation."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO 8601 timestamp when this payload was generated."
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "summary",
+        "full"
+      ],
+      "description": "Response mode: aggregate 'summary' or paginated/delta 'full' entry list."
+    },
+    "since": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Echoed ISO 8601 lower bound when queried with ?since=<ISO8601>."
+    },
+    "summary": {
+      "$ref": "#/$defs/summary"
+    },
+    "pagination": {
+      "$ref": "#/$defs/pagination"
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      },
+      "description": "Photo library index entries (present only in mode 'full')."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "summary"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "summary"
+        ],
+        "not": {
+          "required": [
+            "entries"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "full"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "entries"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "quarantined",
+        "deleted",
+        "missing"
+      ],
+      "description": "Audit-friendly lifecycle status of an indexed photo."
+    },
+    "statusBucket": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "size_bytes"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_entries",
+        "total_size_bytes",
+        "by_status"
+      ],
+      "properties": {
+        "total_entries": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Total number of tracked entries across all statuses."
+        },
+        "total_size_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Sum of size_bytes across all tracked entries."
+        },
+        "hashed_entries": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of entries that have a computed SHA-256 digest."
+        },
+        "last_modified": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "Most recent entry updated_at timestamp in the index."
+        },
+        "fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Optional lowercase SHA-256 digest summarizing the current index state for fast equality checks."
+        },
+        "by_status": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "active",
+            "quarantined",
+            "deleted",
+            "missing"
+          ],
+          "properties": {
+            "active": {
+              "$ref": "#/$defs/statusBucket"
+            },
+            "quarantined": {
+              "$ref": "#/$defs/statusBucket"
+            },
+            "deleted": {
+              "$ref": "#/$defs/statusBucket"
+            },
+            "missing": {
+              "$ref": "#/$defs/statusBucket"
+            }
+          }
+        }
+      }
+    },
+    "pagination": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "has_more",
+        "next_cursor",
+        "limit",
+        "returned"
+      ],
+      "properties": {
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Cursor supplied by the caller for this page, if any."
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Opaque cursor to pass as ?cursor= for the next page, or null on the final page."
+        },
+        "has_more": {
+          "type": "boolean",
+          "description": "True if additional pages remain."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50000,
+          "description": "Maximum number of entries requested or allowed for this page."
+        },
+        "returned": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of entries included in this response page."
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "size_bytes",
+        "status",
+        "updated_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional stable source-internal record identifier."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+",
+          "description": "Normalized POSIX path relative to the photo library root (NFC UTF-8, no leading slash, no '..' segments)."
+        },
+        "original_path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Previous relative path if the file was moved or quarantined."
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "File size in bytes."
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Optional lowercase SHA-256 content digest for integrity checks and reappearing duplicate tracking."
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "status_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional human-readable audit reason for quarantined, deleted, or missing entries."
+        },
+        "mime_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional MIME type (e.g. image/jpeg, image/heic, video/mp4)."
+        },
+        "first_seen_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "UTC ISO 8601 timestamp when the entry was first indexed."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "UTC ISO 8601 timestamp of the most recent index update for this entry."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>photo-diff — Private Details (Auth Required)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem 1.75rem;
+    }
+
+    h1 { margin-top: 0; font-size: 1.45rem; }
+    p, li { color: var(--muted); }
+    code {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0.1rem 0.35rem;
+      color: var(--text);
+      font-size: 0.9em;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .btn {
+      display: inline-block;
+      margin-top: 1rem;
+      padding: 0.5rem 0.95rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #21262d;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+
+    .btn:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>Private Diff Details</h1>
+      <p>
+        Entry-level comparison data (<code>out/details.json</code>) includes relative library
+        paths, sizes, statuses, and SHA-256 digests, so it is <strong>never</strong> deployed to
+        this public GitHub Pages site.
+      </p>
+      <p>Planned connection flow:</p>
+      <ol>
+        <li>GitHub Actions generates <code>out/details.json</code> during the daily compare run.</li>
+        <li>The artifact is stored privately (e.g., encrypted/private R2 bucket or KV namespace).</li>
+        <li>A Cloudflare Worker gated by Cloudflare Access (or Bearer auth) serves <code>GET /details.json</code>.</li>
+        <li>This page (or the Worker-hosted UI) fetches the authenticated endpoint and renders missing, extra, size-mismatch, hash-mismatch, and status-drift tables.</li>
+      </ol>
+      <p>
+        See <a href="https://github.com/kreier/photo-diff/blob/main/worker/README.md" target="_blank" rel="noopener"><code>worker/README.md</code></a>
+        for integration notes.
+      </p>
+      <a class="btn" href="./index.html">&larr; Back to Public Overview</a>
+    </div>
+  </div>
+</body>
+</html>

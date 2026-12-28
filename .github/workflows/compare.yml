@@ -1,0 +1,143 @@
+name: Compare Photo Indexes
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      force_full:
+        description: "Skip summary fast-path and fetch paginated entries from both APIs"
+        required: false
+        type: boolean
+        default: false
+      since:
+        description: "Optional ISO 8601 UTC timestamp for delta fetch (e.g. 2026-12-01T00:00:00Z)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-and-compare
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Validate, Compare & Stage Public Site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Validate synthetic fixtures against spec/index.schema.json
+        run: |
+          python tests/validate_endpoint.py tests/fixtures/sample_summary.json
+          python tests/validate_endpoint.py tests/fixtures/sample_index.json
+
+      - name: Run index comparator
+        id: compare
+        env:
+          BILDER_API_URL: ${{ secrets.BILDER_API_URL }}
+          BILDER_API_TOKEN: ${{ secrets.BILDER_API_TOKEN }}
+          PHOTO_GC_API_URL: ${{ secrets.PHOTO_GC_API_URL }}
+          PHOTO_GC_API_TOKEN: ${{ secrets.PHOTO_GC_API_TOKEN }}
+          INPUT_FORCE_FULL: ${{ inputs.force_full }}
+          INPUT_SINCE: ${{ inputs.since }}
+        run: |
+          if [ -z "$BILDER_API_URL" ] || [ -z "$PHOTO_GC_API_URL" ]; then
+            echo "ran_live=false" >> "$GITHUB_OUTPUT"
+            echo "WARN: API URL secrets not configured yet; skipping live comparison."
+            exit 0
+          fi
+
+          ARGS=()
+          if [ "$INPUT_FORCE_FULL" = "true" ]; then
+            ARGS+=(--force-full)
+          fi
+          if [ -n "$INPUT_SINCE" ]; then
+            ARGS+=(--since "$INPUT_SINCE")
+          fi
+
+          python src/compare.py "${ARGS[@]}"
+          echo "ran_live=true" >> "$GITHUB_OUTPUT"
+
+      - name: Write GitHub Actions job summary
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          status_file = Path("out/status.json")
+
+          lines = ["## photo-diff Summary", ""]
+          if not status_file.exists():
+              lines.append("> Live comparison skipped because `BILDER_API_URL` / `PHOTO_GC_API_URL` secrets are not configured.")
+          else:
+              data = json.loads(status_file.read_text(encoding="utf-8"))
+              b = data["sources"]["bilder"]
+              p = data["sources"]["photo_gc"]
+              dc = data["diff_counts"]
+              lines.extend([
+                  f"- **In sync:** `{'yes' if data['in_sync'] else 'no'}`",
+                  f"- **Fetch mode:** `{data['fetch_mode']}`",
+                  f"- **Generated at:** `{data['generated_at']}`",
+                  "",
+                  "| Source | Entries | Size (bytes) |",
+                  "| --- | ---: | ---: |",
+                  f"| `bilder` | {b['total_entries']:,} | {b['total_size_bytes']:,} |",
+                  f"| `photo-gc` | {p['total_entries']:,} | {p['total_size_bytes']:,} |",
+                  "",
+                  "| Metric | Count |",
+                  "| --- | ---: |",
+                  f"| Missing in `photo-gc` | {dc['missing_in_photo_gc']:,} |",
+                  f"| Extra in `photo-gc` | {dc['extra_in_photo_gc']:,} |",
+                  f"| Size mismatches | {dc['size_mismatches']:,} |",
+                  f"| SHA-256 mismatches | {dc['hash_mismatches']:,} |",
+                  f"| Status drift | {dc['status_drift']:,} |",
+              ])
+
+          summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+      - name: Stage public Pages artifact (NEVER include out/details.json)
+        run: |
+          rm -rf _pages
+          mkdir -p _pages
+          cp -R site/. _pages/
+          if [ -f out/status.json ]; then
+            cp out/status.json _pages/status.json
+          fi
+          rm -f _pages/details.json
+          ls -la _pages
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _pages
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: compare
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

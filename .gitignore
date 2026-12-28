@@ -169,8 +169,9 @@ conda-meta/
 # Rope project settings
 .ropeproject
 
-# mkdocs/Zensical documentation
-/site
+# photo-diff generated outputs (NEVER commit out/details.json or local status artifacts)
+out/
+.DS_Store
 
 # mypy
 .mypy_cache/

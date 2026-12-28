@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>photo-diff — Index Sync Status</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --ok: #3fb950;
+      --warn: #d29922;
+      --bad: #f85149;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 3rem;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1.25rem;
+      margin-bottom: 1.75rem;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.6rem;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0.25rem 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.5rem 0.9rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 500;
+    }
+
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    .btn-primary {
+      background: #1f6feb;
+      border-color: #388bfd;
+      color: #fff;
+    }
+
+    .btn-primary:hover { background: #388bfd; color: #fff; }
+
+    .banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      padding: 1rem 1.25rem;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      margin-bottom: 1.5rem;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .badge-ok { background: rgba(63, 185, 80, 0.15); color: var(--ok); border: 1px solid rgba(63, 185, 80, 0.4); }
+    .badge-warn { background: rgba(210, 153, 34, 0.15); color: var(--warn); border: 1px solid rgba(210, 153, 34, 0.4); }
+    .badge-bad { background: rgba(248, 81, 73, 0.15); color: var(--bad); border: 1px solid rgba(248, 81, 73, 0.4); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.15rem 1.25rem;
+    }
+
+    .card h2 {
+      margin: 0 0 0.75rem;
+      font-size: 1rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .metric {
+      font-size: 1.75rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .metric-sub {
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 0.25rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.6rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th { color: var(--muted); font-weight: 600; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr:last-child td { border-bottom: none; }
+
+    footer {
+      margin-top: 2rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.82rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+    .error { color: var(--bad); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>photo-diff</h1>
+        <p class="subtitle">Public aggregate sync overview for <code>kreier/bilder</code> &amp; <code>kreier/photo-gc</code></p>
+      </div>
+      <div class="actions">
+        <a class="btn" href="https://github.com/kreier/photo-diff/blob/main/spec/openapi.yaml" target="_blank" rel="noopener">OpenAPI Spec</a>
+        <a class="btn" href="https://github.com/kreier/photo-diff/blob/main/spec/index.schema.json" target="_blank" rel="noopener">JSON Schema</a>
+        <a class="btn btn-primary" href="./details.html">View Details</a>
+      </div>
+    </header>
+
+    <section class="banner">
+      <div>
+        <span id="sync-badge" class="badge badge-warn">Loading...</span>
+        <span id="sync-text" style="margin-left: 0.6rem; color: var(--muted); font-size: 0.9rem;">Fetching ./status.json</span>
+      </div>
+      <div id="meta-time" style="color: var(--muted); font-size: 0.85rem;"></div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h2>kreier/bilder (Local SQLite)</h2>
+        <div class="metric" id="bilder-count">—</div>
+        <div class="metric-sub" id="bilder-size">Size: —</div>
+      </div>
+      <div class="card">
+        <h2>kreier/photo-gc (Firestore)</h2>
+        <div class="metric" id="gc-count">—</div>
+        <div class="metric-sub" id="gc-size">Size: —</div>
+      </div>
+      <div class="card">
+        <h2>Net Delta (bilder − photo-gc)</h2>
+        <div class="metric" id="delta-count">—</div>
+        <div class="metric-sub" id="delta-size">Size delta: —</div>
+      </div>
+    </section>
+
+    <section class="card" style="margin-bottom: 1.5rem;">
+      <h2>Status Breakdown</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Status</th>
+            <th class="num">bilder (count)</th>
+            <th class="num">photo-gc (count)</th>
+            <th class="num">Diff</th>
+          </tr>
+        </thead>
+        <tbody id="status-rows">
+          <tr><td colspan="4" style="color: var(--muted);">Loading status breakdown…</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Diff Counters (Aggregate Only)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th class="num">Count</th>
+          </tr>
+        </thead>
+        <tbody id="diff-rows">
+          <tr><td colspan="2" style="color: var(--muted);">Loading diff metrics…</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <span>No filenames, paths, or hashes are published on this public page.</span>
+      <span>
+        Source: <a href="https://github.com/kreier/photo-diff" target="_blank" rel="noopener">kreier/photo-diff</a>
+        · <a href="./status.json" target="_blank" rel="noopener">status.json</a>
+      </span>
+    </footer>
+  </div>
+
+  <script>
+    function fmtNum(n) {
+      return typeof n === "number" ? n.toLocaleString("en-US") : "—";
+    }
+
+    function fmtBytes(bytes) {
+      if (typeof bytes !== "number") return "—";
+      const sign = bytes < 0 ? "-" : "";
+      let value = Math.abs(bytes);
+      const units = ["B", "KB", "MB", "GB", "TB"];
+      let i = 0;
+      while (value >= 1024 && i < units.length - 1) {
+        value /= 1024;
+        i += 1;
+      }
+      return `${sign}${value.toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
+    }
+
+    function fmtSigned(n) {
+      if (typeof n !== "number") return "—";
+      return n > 0 ? `+${fmtNum(n)}` : fmtNum(n);
+    }
+
+    async function loadStatus() {
+      const badge = document.getElementById("sync-badge");
+      const text = document.getElementById("sync-text");
+      try {
+        const res = await fetch("./status.json", { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        const inSync = Boolean(data.in_sync);
+        badge.className = `badge ${inSync ? "badge-ok" : "badge-warn"}`;
+        badge.textContent = inSync ? "IN SYNC" : "DRIFT DETECTED";
+        text.textContent = `Mode: ${data.fetch_mode || "unknown"} · Schema v${data.schema_version || "?"}`;
+        document.getElementById("meta-time").textContent = data.generated_at
+          ? `Last run: ${new Date(data.generated_at).toUTCString()}`
+          : "";
+
+        const b = data.sources?.bilder || {};
+        const p = data.sources?.photo_gc || {};
+        document.getElementById("bilder-count").textContent = fmtNum(b.total_entries);
+        document.getElementById("bilder-size").textContent = `Size: ${fmtBytes(b.total_size_bytes)}`;
+        document.getElementById("gc-count").textContent = fmtNum(p.total_entries);
+        document.getElementById("gc-size").textContent = `Size: ${fmtBytes(p.total_size_bytes)}`;
+
+        const delta = data.delta || {};
+        document.getElementById("delta-count").textContent = fmtSigned(delta.entry_count_diff);
+        document.getElementById("delta-size").textContent = `Size delta: ${fmtBytes(delta.size_bytes_diff)}`;
+
+        const statuses = ["active", "quarantined", "deleted", "missing"];
+        const statusRows = document.getElementById("status-rows");
+        statusRows.innerHTML = statuses.map((s) => {
+          const bc = b.by_status?.[s]?.count ?? 0;
+          const pc = p.by_status?.[s]?.count ?? 0;
+          return `
+            <tr>
+              <td><code>${s}</code></td>
+              <td class="num">${fmtNum(bc)}</td>
+              <td class="num">${fmtNum(pc)}</td>
+              <td class="num">${fmtSigned(bc - pc)}</td>
+            </tr>
+          `;
+        }).join("");
+
+        const dc = data.diff_counts || {};
+        const metrics = [
+          ["Missing in photo-gc", dc.missing_in_photo_gc],
+          ["Extra in photo-gc", dc.extra_in_photo_gc],
+          ["Size mismatches", dc.size_mismatches],
+          ["SHA-256 mismatches", dc.hash_mismatches],
+          ["Status drift", dc.status_drift],
+          ["Duplicate SHA-256 groups (bilder)", dc.bilder_duplicate_sha256_groups],
+          ["Duplicate SHA-256 groups (photo-gc)", dc.photo_gc_duplicate_sha256_groups],
+        ];
+        document.getElementById("diff-rows").innerHTML = metrics.map(([label, val]) => `
+          <tr>
+            <td>${label}</td>
+            <td class="num">${fmtNum(val)}</td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        badge.className = "badge badge-bad";
+        badge.textContent = "NO DATA";
+        text.innerHTML = `<span class="error">Could not load ./status.json (${err.message}). Run the compare workflow first.</span>`;
+      }
+    }
+
+    loadStatus();
+  </script>
+</body>
+</html>

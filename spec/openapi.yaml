@@ -1,0 +1,192 @@
+openapi: 3.1.0
+info:
+  title: photo-diff Index API
+  version: "1.0.0"
+  summary: Shared API contract implemented by kreier/bilder and kreier/photo-gc.
+  description: |
+    Single source of truth for exporting photo library index metadata from
+    `kreier/bilder` (Synology DS216+II / SQLite) and `kreier/photo-gc`
+    (Firebase / Firestore) so `kreier/photo-diff` can compare them efficiently
+    at ~112,000+ entries.
+
+    Responses conform to `spec/index.schema.json` (`schema_version: "1.0"`).
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: https://api.example.invalid
+    description: Placeholder server URL (replace with service-specific secret in .env or GitHub Actions Secrets).
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/index:
+    get:
+      operationId: getIndex
+      summary: Fetch summary statistics or paginated/delta index entries
+      description: |
+        Supports three access patterns:
+        1. **Summary fast-path** (`?summary=true`): returns aggregate counts, byte totals,
+           per-status breakdown, and an optional state `fingerprint` without enumerating entries.
+        2. **Delta fetch** (`?since=<ISO8601>`): returns only entries with `updated_at >= since`
+           (optionally paginated with `cursor` and `limit`).
+        3. **Paginated full fetch** (`?cursor=<token>&limit=<n>`): streams the index in
+           chunks to stay within Firestore free-tier read quotas and NAS memory limits.
+      parameters:
+        - name: summary
+          in: query
+          required: false
+          description: When `true`, return aggregate summary statistics only (`mode: "summary"`).
+          schema:
+            type: boolean
+            default: false
+        - name: since
+          in: query
+          required: false
+          description: Return only entries updated at or after this ISO 8601 UTC timestamp.
+          schema:
+            type: string
+            format: date-time
+          example: "2026-12-01T00:00:00Z"
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque pagination cursor returned in `pagination.next_cursor` from the previous page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of entries to return per page in `mode: "full"`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50000
+            default: 5000
+      responses:
+        "200":
+          description: Index summary or paginated/delta entry payload.
+          content:
+            application/json:
+              schema:
+                $ref: "./index.schema.json"
+              examples:
+                summary:
+                  summary: Aggregate summary response
+                  value:
+                    schema_version: "1.0"
+                    source: bilder
+                    generated_at: "2026-12-28T03:00:00Z"
+                    mode: summary
+                    summary:
+                      total_entries: 112450
+                      total_size_bytes: 482345678912
+                      hashed_entries: 112450
+                      last_modified: "2026-12-27T21:14:09Z"
+                      fingerprint: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                      by_status:
+                        active:
+                          count: 111800
+                          size_bytes: 480100000000
+                        quarantined:
+                          count: 420
+                          size_bytes: 1500000000
+                        deleted:
+                          count: 215
+                          size_bytes: 700000000
+                        missing:
+                          count: 15
+                          size_bytes: 45678912
+                full:
+                  summary: Paginated full index response
+                  value:
+                    schema_version: "1.0"
+                    source: photo-gc
+                    generated_at: "2026-12-28T03:00:05Z"
+                    mode: full
+                    since: null
+                    pagination:
+                      cursor: null
+                      next_cursor: "eyJvZmZzZXQiOjJ9"
+                      has_more: true
+                      limit: 5000
+                      returned: 2
+                    entries:
+                      - id: "entry-0001"
+                        path: "2024/01/sample_0001.jpg"
+                        original_path: null
+                        size_bytes: 3145728
+                        sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                        status: active
+                        status_reason: null
+                        mime_type: "image/jpeg"
+                        first_seen_at: "2024-01-15T10:20:30Z"
+                        updated_at: "2026-12-20T08:00:00Z"
+                      - id: "entry-0002"
+                        path: "2024/01/sample_0002.heic"
+                        original_path: "inbox/sample_0002.heic"
+                        size_bytes: 2097152
+                        sha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                        status: quarantined
+                        status_reason: "duplicate_sha256"
+                        mime_type: "image/heic"
+                        first_seen_at: "2024-01-16T11:00:00Z"
+                        updated_at: "2026-12-21T09:30:00Z"
+        "401":
+          description: Missing, invalid, or expired Bearer token.
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+                example: Bearer realm="photo-diff-index"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: unauthorized
+                message: Valid Bearer token required.
+        "429":
+          description: Rate limit or backend quota exceeded. Retry after the specified interval.
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying the request.
+              schema:
+                type: integer
+                minimum: 1
+                example: 60
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: rate_limited
+                message: Quota temporarily exceeded; retry after 60 seconds.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Shared static or rotated Bearer token configured via environment secrets.
+  schemas:
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Short machine-readable error code.
+        message:
+          type: string
+          description: Human-readable explanation without leaking secrets or internal paths.
+        retry_after_seconds:
+          type: integer
+          minimum: 1
+          description: Optional hint matching the Retry-After header for HTTP 429 responses.
