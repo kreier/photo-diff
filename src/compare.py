@@ -421,48 +421,50 @@ def main(argv: list[str] | None = None) -> int:
         photo_gc_url = os.environ.get("PHOTO_GC_API_URL", "").strip()
         photo_gc_token = os.environ.get("PHOTO_GC_API_TOKEN", "").strip() or None
 
-        missing_vars = [
-            name
-            for name, value in (
-                ("BILDER_API_URL", bilder_url),
-                ("PHOTO_GC_API_URL", photo_gc_url),
-            )
-            if not value
-        ]
-        if missing_vars:
+        bilder_configured = bool(bilder_url)
+        photo_gc_configured = bool(photo_gc_url)
+        if not bilder_configured and not photo_gc_configured:
             print(
-                f"ERROR: Missing required environment variable(s): {', '.join(missing_vars)}",
+                "ERROR: At least one of BILDER_API_URL or PHOTO_GC_API_URL must be set.",
                 file=sys.stderr,
             )
             return 2
 
-        bilder_summary = fetch_summary(bilder_url, bilder_token, args.timeout, schema, "bilder")
-        photo_gc_summary = fetch_summary(photo_gc_url, photo_gc_token, args.timeout, schema, "photo-gc")
+        bilder_summary: dict[str, Any] | None = None
+        photo_gc_summary: dict[str, Any] | None = None
 
-        matched = summaries_match(bilder_summary, photo_gc_summary)
-        if not matched or args.force_full or args.since:
-            fetch_mode = "delta" if args.since else "full"
-            bilder_entries, bilder_pages = fetch_entries(
-                bilder_url,
-                bilder_token,
-                since=args.since,
-                limit=args.limit,
-                max_pages=args.max_pages,
-                timeout=args.timeout,
-                schema=schema,
-                label="bilder",
-            )
-            photo_gc_entries, photo_gc_pages = fetch_entries(
-                photo_gc_url,
-                photo_gc_token,
-                since=args.since,
-                limit=args.limit,
-                max_pages=args.max_pages,
-                timeout=args.timeout,
-                schema=schema,
-                label="photo-gc",
-            )
-            details_diff = diff_indexes(bilder_entries, photo_gc_entries)
+        if bilder_configured:
+            bilder_summary = fetch_summary(bilder_url, bilder_token, args.timeout, schema, "bilder")
+        if photo_gc_configured:
+            photo_gc_summary = fetch_summary(photo_gc_url, photo_gc_token, args.timeout, schema, "photo-gc")
+
+        if bilder_summary is not None and photo_gc_summary is not None:
+            matched = summaries_match(bilder_summary, photo_gc_summary)
+            if not matched or args.force_full or args.since:
+                fetch_mode = "delta" if args.since else "full"
+                bilder_entries, bilder_pages = fetch_entries(
+                    bilder_url,
+                    bilder_token,
+                    since=args.since,
+                    limit=args.limit,
+                    max_pages=args.max_pages,
+                    timeout=args.timeout,
+                    schema=schema,
+                    label="bilder",
+                )
+                photo_gc_entries, photo_gc_pages = fetch_entries(
+                    photo_gc_url,
+                    photo_gc_token,
+                    since=args.since,
+                    limit=args.limit,
+                    max_pages=args.max_pages,
+                    timeout=args.timeout,
+                    schema=schema,
+                    label="photo-gc",
+                )
+                details_diff = diff_indexes(bilder_entries, photo_gc_entries)
+        else:
+            fetch_mode = "partial_summary"
 
     diff_counts = {
         "missing_in_photo_gc": 0,
@@ -473,6 +475,8 @@ def main(argv: list[str] | None = None) -> int:
         "bilder_duplicate_sha256_groups": 0,
         "photo_gc_duplicate_sha256_groups": 0,
     }
+    both_available = bilder_summary is not None and photo_gc_summary is not None
+    in_sync: bool | None
     if details_diff is not None:
         diff_counts = {
             "missing_in_photo_gc": len(details_diff["missing_in_photo_gc"]),
@@ -490,8 +494,23 @@ def main(argv: list[str] | None = None) -> int:
             and diff_counts["hash_mismatches"] == 0
             and diff_counts["status_drift"] == 0
         )
-    else:
+    elif both_available:
         in_sync = summaries_match(bilder_summary, photo_gc_summary)
+    else:
+        in_sync = None
+
+    def format_source(summary: dict[str, Any] | None, pages: int) -> dict[str, Any] | None:
+        if summary is None:
+            return None
+        return {
+            "configured": True,
+            "total_files": summary["total_files"],
+            "total_bytes": summary["total_bytes"],
+            "hashed_entries": summary["hashed_entries"],
+            "last_modified": summary["last_modified"],
+            "by_status": summary["by_status"],
+            "pages_fetched": pages,
+        }
 
     # Public aggregate status ONLY — zero filenames, paths, hashes, or URLs.
     status_payload: dict[str, Any] = {
@@ -501,26 +520,20 @@ def main(argv: list[str] | None = None) -> int:
         "since": args.since,
         "in_sync": in_sync,
         "sources": {
-            "bilder": {
-                "total_files": bilder_summary["total_files"],
-                "total_bytes": bilder_summary["total_bytes"],
-                "hashed_entries": bilder_summary["hashed_entries"],
-                "last_modified": bilder_summary["last_modified"],
-                "by_status": bilder_summary["by_status"],
-                "pages_fetched": bilder_pages,
-            },
-            "photo_gc": {
-                "total_files": photo_gc_summary["total_files"],
-                "total_bytes": photo_gc_summary["total_bytes"],
-                "hashed_entries": photo_gc_summary["hashed_entries"],
-                "last_modified": photo_gc_summary["last_modified"],
-                "by_status": photo_gc_summary["by_status"],
-                "pages_fetched": photo_gc_pages,
-            },
+            "bilder": format_source(bilder_summary, bilder_pages),
+            "photo_gc": format_source(photo_gc_summary, photo_gc_pages),
         },
         "delta": {
-            "file_count_diff": bilder_summary["total_files"] - photo_gc_summary["total_files"],
-            "bytes_diff": bilder_summary["total_bytes"] - photo_gc_summary["total_bytes"],
+            "file_count_diff": (
+                bilder_summary["total_files"] - photo_gc_summary["total_files"]
+                if both_available
+                else None
+            ),
+            "bytes_diff": (
+                bilder_summary["total_bytes"] - photo_gc_summary["total_bytes"]
+                if both_available
+                else None
+            ),
         },
         "diff_counts": diff_counts,
     }

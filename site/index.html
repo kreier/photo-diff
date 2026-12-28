@@ -299,36 +299,44 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 
-        const inSync = Boolean(data.in_sync);
-        badge.className = `badge ${inSync ? "badge-ok" : "badge-warn"}`;
-        badge.textContent = inSync ? "IN SYNC" : "DRIFT DETECTED";
+        const b = data.sources?.bilder || null;
+        const p = data.sources?.photo_gc || null;
+        const bothAvailable = Boolean(b && p);
+
+        if (data.in_sync === null || !bothAvailable) {
+          badge.className = "badge badge-warn";
+          badge.textContent = "PARTIAL DATA";
+        } else {
+          const inSync = Boolean(data.in_sync);
+          badge.className = `badge ${inSync ? "badge-ok" : "badge-warn"}`;
+          badge.textContent = inSync ? "IN SYNC" : "DRIFT DETECTED";
+        }
         text.textContent = `Mode: ${data.fetch_mode || "unknown"} · Schema v${data.schema_version || "?"}`;
         document.getElementById("meta-time").textContent = data.generated_at
           ? `Last run: ${new Date(data.generated_at).toUTCString()}`
           : "";
 
-        const b = data.sources?.bilder || {};
-        const p = data.sources?.photo_gc || {};
-        document.getElementById("bilder-count").textContent = fmtNum(b.total_files);
-        document.getElementById("bilder-size").textContent = `Size: ${fmtBytes(b.total_bytes)}`;
-        document.getElementById("gc-count").textContent = fmtNum(p.total_files);
-        document.getElementById("gc-size").textContent = `Size: ${fmtBytes(p.total_bytes)}`;
+        document.getElementById("bilder-count").textContent = b ? fmtNum(b.total_files) : "Pending";
+        document.getElementById("bilder-size").textContent = b ? `Size: ${fmtBytes(b.total_bytes)}` : "Not configured yet";
+        document.getElementById("gc-count").textContent = p ? fmtNum(p.total_files) : "Pending";
+        document.getElementById("gc-size").textContent = p ? `Size: ${fmtBytes(p.total_bytes)}` : "Not configured yet";
 
         const delta = data.delta || {};
-        document.getElementById("delta-count").textContent = fmtSigned(delta.file_count_diff);
-        document.getElementById("delta-size").textContent = `Size delta: ${fmtBytes(delta.bytes_diff)}`;
+        document.getElementById("delta-count").textContent = bothAvailable ? fmtSigned(delta.file_count_diff) : "—";
+        document.getElementById("delta-size").textContent = bothAvailable ? `Size delta: ${fmtBytes(delta.bytes_diff)}` : "Needs both sources";
 
         const statuses = ["active", "quarantined", "deleted", "missing"];
         const statusRows = document.getElementById("status-rows");
         statusRows.innerHTML = statuses.map((s) => {
-          const bc = b.by_status?.[s]?.count ?? 0;
-          const pc = p.by_status?.[s]?.count ?? 0;
+          const bc = b?.by_status?.[s]?.count;
+          const pc = p?.by_status?.[s]?.count;
+          const diff = (typeof bc === "number" && typeof pc === "number") ? fmtSigned(bc - pc) : "—";
           return `
             <tr>
               <td><code>${s}</code></td>
-              <td class="num">${fmtNum(bc)}</td>
-              <td class="num">${fmtNum(pc)}</td>
-              <td class="num">${fmtSigned(bc - pc)}</td>
+              <td class="num">${b ? fmtNum(bc ?? 0) : "—"}</td>
+              <td class="num">${p ? fmtNum(pc ?? 0) : "—"}</td>
+              <td class="num">${diff}</td>
             </tr>
           `;
         }).join("");

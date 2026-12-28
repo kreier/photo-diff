@@ -60,9 +60,9 @@ jobs:
           INPUT_FORCE_FULL: ${{ inputs.force_full }}
           INPUT_SINCE: ${{ inputs.since }}
         run: |
-          if [ -z "$BILDER_API_URL" ] || [ -z "$PHOTO_GC_API_URL" ]; then
+          if [ -z "$BILDER_API_URL" ] && [ -z "$PHOTO_GC_API_URL" ]; then
             echo "ran_live=false" >> "$GITHUB_OUTPUT"
-            echo "WARN: API URL secrets not configured yet; skipping live comparison."
+            echo "WARN: Neither BILDER_API_URL nor PHOTO_GC_API_URL is configured yet; skipping live fetch."
             exit 0
           fi
 
@@ -95,15 +95,20 @@ jobs:
               b = data["sources"]["bilder"]
               p = data["sources"]["photo_gc"]
               dc = data["diff_counts"]
+              in_sync_label = "pending (single source)" if data["in_sync"] is None else ("yes" if data["in_sync"] else "no")
+              def row(name, src):
+                  if src is None:
+                      return f"| `{name}` | _not configured_ | _—_ |"
+                  return f"| `{name}` | {src['total_files']:,} | {src['total_bytes']:,} |"
               lines.extend([
-                  f"- **In sync:** `{'yes' if data['in_sync'] else 'no'}`",
+                  f"- **In sync:** `{in_sync_label}`",
                   f"- **Fetch mode:** `{data['fetch_mode']}`",
                   f"- **Generated at:** `{data['generated_at']}`",
                   "",
                   "| Source | Entries | Size (bytes) |",
                   "| --- | ---: | ---: |",
-                  f"| `bilder` | {b['total_files']:,} | {b['total_bytes']:,} |",
-                  f"| `photo-gc` | {p['total_files']:,} | {p['total_bytes']:,} |",
+                  row("bilder", b),
+                  row("photo-gc", p),
                   "",
                   "| Metric | Count |",
                   "| --- | ---: |",
