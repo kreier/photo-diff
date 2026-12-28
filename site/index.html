@@ -299,14 +299,14 @@
 
         const b = data.sources?.bilder || {};
         const p = data.sources?.photo_gc || {};
-        document.getElementById("bilder-count").textContent = fmtNum(b.total_entries);
-        document.getElementById("bilder-size").textContent = `Size: ${fmtBytes(b.total_size_bytes)}`;
-        document.getElementById("gc-count").textContent = fmtNum(p.total_entries);
-        document.getElementById("gc-size").textContent = `Size: ${fmtBytes(p.total_size_bytes)}`;
+        document.getElementById("bilder-count").textContent = fmtNum(b.total_files);
+        document.getElementById("bilder-size").textContent = `Size: ${fmtBytes(b.total_bytes)}`;
+        document.getElementById("gc-count").textContent = fmtNum(p.total_files);
+        document.getElementById("gc-size").textContent = `Size: ${fmtBytes(p.total_bytes)}`;
 
         const delta = data.delta || {};
-        document.getElementById("delta-count").textContent = fmtSigned(delta.entry_count_diff);
-        document.getElementById("delta-size").textContent = `Size delta: ${fmtBytes(delta.size_bytes_diff)}`;
+        document.getElementById("delta-count").textContent = fmtSigned(delta.file_count_diff);
+        document.getElementById("delta-size").textContent = `Size delta: ${fmtBytes(delta.bytes_diff)}`;
 
         const statuses = ["active", "quarantined", "deleted", "missing"];
         const statusRows = document.getElementById("status-rows");

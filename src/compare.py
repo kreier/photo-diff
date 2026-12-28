@@ -24,6 +24,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
+from jsonschema import Draft202012Validator, FormatChecker
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_SCHEMA_PATH = REPO_ROOT / "spec" / "index.schema.json"
+DEFAULT_FIXTURE_PATH = REPO_ROOT / "tests" / "fixtures" / "sample_index.json"
+
 STATUSES = ("active", "quarantined", "deleted", "missing")
 SCHEMA_VERSION = "1.0"
 MAX_RETRIES = 3
@@ -49,6 +55,24 @@ def build_index_url(base_url: str, params: dict[str, Any]) -> str:
     if not clean_params:
         return base
     return f"{base}?{urlencode(clean_params)}"
+
+
+def load_schema(schema_path: Path) -> dict[str, Any]:
+    with schema_path.open("r", encoding="utf-8") as fh:
+        schema = json.load(fh)
+    Draft202012Validator.check_schema(schema)
+    return schema
+
+
+def validate_payload(payload: Any, schema: dict[str, Any], label: str) -> None:
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    errors = sorted(validator.iter_errors(payload), key=lambda err: list(err.path))
+    if errors:
+        details = "\n".join(
+            f"  - {'.'.join(str(p) for p in err.path) or '<root>'}: {err.message}"
+            for err in errors
+        )
+        raise ValueError(f"Schema validation failed for {label}:\n{details}")
 
 
 def request_json(
@@ -94,7 +118,7 @@ def empty_by_status() -> dict[str, dict[str, int]]:
 
 def compute_summary_from_entries(entries: list[dict[str, Any]]) -> dict[str, Any]:
     by_status = empty_by_status()
-    total_size = 0
+    total_bytes = 0
     hashed_entries = 0
     last_modified: str | None = None
 
@@ -105,7 +129,7 @@ def compute_summary_from_entries(entries: list[dict[str, Any]]) -> dict[str, Any
         size = int(entry.get("size_bytes", 0))
         by_status[status]["count"] += 1
         by_status[status]["size_bytes"] += size
-        total_size += size
+        total_bytes += size
         if entry.get("sha256"):
             hashed_entries += 1
         updated_at = entry.get("updated_at")
@@ -113,24 +137,37 @@ def compute_summary_from_entries(entries: list[dict[str, Any]]) -> dict[str, Any
             last_modified = updated_at
 
     return {
-        "total_entries": len(entries),
-        "total_size_bytes": total_size,
+        "total_files": len(entries),
+        "total_bytes": total_bytes,
         "hashed_entries": hashed_entries,
         "last_modified": last_modified,
-        "fingerprint": None,
+        "digest_sha256": None,
         "by_status": by_status,
     }
 
 
-def summaries_match(left: dict[str, Any], right: dict[str, Any]) -> bool:
-    left_fp = left.get("fingerprint")
-    right_fp = right.get("fingerprint")
-    if left_fp and right_fp:
-        return left_fp == right_fp
+def extract_summary(payload: dict[str, Any]) -> dict[str, Any]:
+    entries = payload.get("entries")
+    derived = compute_summary_from_entries(entries) if isinstance(entries, list) else None
+    return {
+        "total_files": int(payload.get("total_files", derived["total_files"] if derived else 0)),
+        "total_bytes": int(payload.get("total_bytes", derived["total_bytes"] if derived else 0)),
+        "hashed_entries": derived["hashed_entries"] if derived else None,
+        "last_modified": payload.get("last_modified") or (derived["last_modified"] if derived else None),
+        "digest_sha256": payload.get("digest_sha256"),
+        "by_status": payload.get("by_status") or (derived["by_status"] if derived else empty_by_status()),
+    }
 
-    if left.get("total_entries") != right.get("total_entries"):
+
+def summaries_match(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    left_digest = left.get("digest_sha256")
+    right_digest = right.get("digest_sha256")
+    if left_digest and right_digest:
+        return left_digest == right_digest
+
+    if left.get("total_files") != right.get("total_files"):
         return False
-    if left.get("total_size_bytes") != right.get("total_size_bytes"):
+    if left.get("total_bytes") != right.get("total_bytes"):
         return False
 
     left_status = left.get("by_status", {})
@@ -143,13 +180,17 @@ def summaries_match(left: dict[str, Any], right: dict[str, Any]) -> bool:
     return True
 
 
-def fetch_summary(base_url: str, token: str | None, timeout: int) -> dict[str, Any]:
+def fetch_summary(
+    base_url: str,
+    token: str | None,
+    timeout: int,
+    schema: dict[str, Any],
+    label: str,
+) -> dict[str, Any]:
     url = build_index_url(base_url, {"summary": "true"})
     payload = request_json(url, token, timeout)
-    summary = payload.get("summary")
-    if not isinstance(summary, dict):
-        raise RuntimeError(f"Summary payload missing 'summary' object (mode={payload.get('mode')}).")
-    return summary
+    validate_payload(payload, schema, f"{label} summary")
+    return extract_summary(payload)
 
 
 def fetch_entries(
@@ -160,6 +201,8 @@ def fetch_entries(
     limit: int,
     max_pages: int,
     timeout: int,
+    schema: dict[str, Any],
+    label: str,
 ) -> tuple[list[dict[str, Any]], int]:
     entries: list[dict[str, Any]] = []
     cursor: str | None = None
@@ -179,6 +222,7 @@ def fetch_entries(
             },
         )
         payload = request_json(url, token, timeout)
+        validate_payload(payload, schema, f"{label} page {pages}")
         page_entries = payload.get("entries")
         if not isinstance(page_entries, list):
             raise RuntimeError(f"Index payload missing 'entries' array (mode={payload.get('mode')}).")
@@ -203,20 +247,19 @@ def index_by_path(entries: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         sha = raw.get("sha256")
         indexed[path] = {
             "path": path,
-            "size_bytes": int(raw.get("size_bytes", 0)),
+            "size_bytes": int(raw["size_bytes"]),
             "sha256": sha.lower() if isinstance(sha, str) and sha else None,
-            "status": str(raw.get("status", "active")),
+            "status": str(raw["status"]),
+            "is_canonical": raw.get("is_canonical"),
             "updated_at": raw.get("updated_at"),
             "original_path": raw.get("original_path"),
-            "status_reason": raw.get("status_reason"),
+            "reason": raw.get("reason"),
         }
     return indexed
 
 
 def count_duplicate_hashes(indexed: dict[str, dict[str, Any]]) -> int:
-    counts = Counter(
-        item["sha256"] for item in indexed.values() if item.get("sha256")
-    )
+    counts = Counter(item["sha256"] for item in indexed.values() if item.get("sha256"))
     return sum(1 for total in counts.values() if total > 1)
 
 
@@ -266,8 +309,8 @@ def diff_indexes(
                     "path": path,
                     "bilder_status": l_item["status"],
                     "photo_gc_status": r_item["status"],
-                    "bilder_reason": l_item.get("status_reason"),
-                    "photo_gc_reason": r_item.get("status_reason"),
+                    "bilder_reason": l_item.get("reason"),
+                    "photo_gc_reason": r_item.get("reason"),
                 }
             )
 
@@ -298,15 +341,34 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Compare kreier/bilder and kreier/photo-gc indexes and write status/details JSON."
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate and compare two local JSON files without requiring live API credentials.",
+    )
+    parser.add_argument(
+        "--schema",
+        type=Path,
+        default=DEFAULT_SCHEMA_PATH,
+        help=f"Path to JSON Schema file (default: {DEFAULT_SCHEMA_PATH}).",
+    )
     parser.add_argument("--out-dir", type=Path, default=Path("out"), help="Output directory (default: out).")
     parser.add_argument("--since", default=None, help="Optional ISO 8601 UTC timestamp for delta fetch.")
     parser.add_argument("--force-full", action="store_true", help="Skip summary fast-path and fetch entries.")
     parser.add_argument("--limit", type=int, default=5000, help="Page size for paginated index fetches.")
     parser.add_argument("--max-pages", type=int, default=200, help="Safety cap on pages fetched per source.")
     parser.add_argument("--timeout", type=int, default=60, help="HTTP request timeout in seconds.")
-    parser.add_argument("--bilder-file", type=Path, default=None, help="Use a local JSON file for bilder (dry run).")
     parser.add_argument(
-        "--photo-gc-file", type=Path, default=None, help="Use a local JSON file for photo-gc (dry run)."
+        "--bilder-file",
+        type=Path,
+        default=None,
+        help="Local JSON file for bilder (used with --dry-run).",
+    )
+    parser.add_argument(
+        "--photo-gc-file",
+        type=Path,
+        default=None,
+        help="Local JSON file for photo-gc (used with --dry-run).",
     )
     return parser.parse_args(argv)
 
@@ -321,11 +383,15 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parse_args(argv)
     generated_at = utc_now_iso()
-    use_local = args.bilder_file is not None or args.photo_gc_file is not None
+    schema = load_schema(args.schema)
 
-    if use_local and not (args.bilder_file and args.photo_gc_file):
-        print("ERROR: Provide both --bilder-file and --photo-gc-file for local mode.", file=sys.stderr)
-        return 2
+    use_local = args.dry_run or args.bilder_file is not None or args.photo_gc_file is not None
+    if use_local:
+        bilder_file = args.bilder_file or DEFAULT_FIXTURE_PATH
+        photo_gc_file = args.photo_gc_file or DEFAULT_FIXTURE_PATH
+    else:
+        bilder_file = None
+        photo_gc_file = None
 
     fetch_mode = "summary_only"
     bilder_pages = 0
@@ -333,24 +399,22 @@ def main(argv: list[str] | None = None) -> int:
     details_diff: dict[str, Any] | None = None
 
     if use_local:
-        bilder_payload = load_local_payload(args.bilder_file)
-        photo_gc_payload = load_local_payload(args.photo_gc_file)
+        assert bilder_file is not None and photo_gc_file is not None
+        bilder_payload = load_local_payload(bilder_file)
+        photo_gc_payload = load_local_payload(photo_gc_file)
 
-        if bilder_payload.get("mode") == "full" and photo_gc_payload.get("mode") == "full":
-            fetch_mode = "local_full"
-            bilder_entries = bilder_payload.get("entries", [])
-            photo_gc_entries = photo_gc_payload.get("entries", [])
-            bilder_summary = compute_summary_from_entries(bilder_entries)
-            photo_gc_summary = compute_summary_from_entries(photo_gc_entries)
-            details_diff = diff_indexes(bilder_entries, photo_gc_entries)
+        # Validate both inputs against spec/index.schema.json before diffing.
+        validate_payload(bilder_payload, schema, str(bilder_file))
+        validate_payload(photo_gc_payload, schema, str(photo_gc_file))
+
+        bilder_summary = extract_summary(bilder_payload)
+        photo_gc_summary = extract_summary(photo_gc_payload)
+
+        if "entries" in bilder_payload and "entries" in photo_gc_payload:
+            fetch_mode = "dry_run_full"
+            details_diff = diff_indexes(bilder_payload["entries"], photo_gc_payload["entries"])
         else:
-            fetch_mode = "local_summary"
-            bilder_summary = bilder_payload.get("summary") or compute_summary_from_entries(
-                bilder_payload.get("entries", [])
-            )
-            photo_gc_summary = photo_gc_payload.get("summary") or compute_summary_from_entries(
-                photo_gc_payload.get("entries", [])
-            )
+            fetch_mode = "dry_run_summary"
     else:
         bilder_url = os.environ.get("BILDER_API_URL", "").strip()
         bilder_token = os.environ.get("BILDER_API_TOKEN", "").strip() or None
@@ -372,8 +436,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 2
 
-        bilder_summary = fetch_summary(bilder_url, bilder_token, args.timeout)
-        photo_gc_summary = fetch_summary(photo_gc_url, photo_gc_token, args.timeout)
+        bilder_summary = fetch_summary(bilder_url, bilder_token, args.timeout, schema, "bilder")
+        photo_gc_summary = fetch_summary(photo_gc_url, photo_gc_token, args.timeout, schema, "photo-gc")
 
         matched = summaries_match(bilder_summary, photo_gc_summary)
         if not matched or args.force_full or args.since:
@@ -385,6 +449,8 @@ def main(argv: list[str] | None = None) -> int:
                 limit=args.limit,
                 max_pages=args.max_pages,
                 timeout=args.timeout,
+                schema=schema,
+                label="bilder",
             )
             photo_gc_entries, photo_gc_pages = fetch_entries(
                 photo_gc_url,
@@ -393,6 +459,8 @@ def main(argv: list[str] | None = None) -> int:
                 limit=args.limit,
                 max_pages=args.max_pages,
                 timeout=args.timeout,
+                schema=schema,
+                label="photo-gc",
             )
             details_diff = diff_indexes(bilder_entries, photo_gc_entries)
 
@@ -434,27 +502,25 @@ def main(argv: list[str] | None = None) -> int:
         "in_sync": in_sync,
         "sources": {
             "bilder": {
-                "total_entries": bilder_summary.get("total_entries", 0),
-                "total_size_bytes": bilder_summary.get("total_size_bytes", 0),
-                "hashed_entries": bilder_summary.get("hashed_entries"),
-                "last_modified": bilder_summary.get("last_modified"),
-                "by_status": bilder_summary.get("by_status", empty_by_status()),
+                "total_files": bilder_summary["total_files"],
+                "total_bytes": bilder_summary["total_bytes"],
+                "hashed_entries": bilder_summary["hashed_entries"],
+                "last_modified": bilder_summary["last_modified"],
+                "by_status": bilder_summary["by_status"],
                 "pages_fetched": bilder_pages,
             },
             "photo_gc": {
-                "total_entries": photo_gc_summary.get("total_entries", 0),
-                "total_size_bytes": photo_gc_summary.get("total_size_bytes", 0),
-                "hashed_entries": photo_gc_summary.get("hashed_entries"),
-                "last_modified": photo_gc_summary.get("last_modified"),
-                "by_status": photo_gc_summary.get("by_status", empty_by_status()),
+                "total_files": photo_gc_summary["total_files"],
+                "total_bytes": photo_gc_summary["total_bytes"],
+                "hashed_entries": photo_gc_summary["hashed_entries"],
+                "last_modified": photo_gc_summary["last_modified"],
+                "by_status": photo_gc_summary["by_status"],
                 "pages_fetched": photo_gc_pages,
             },
         },
         "delta": {
-            "entry_count_diff": int(bilder_summary.get("total_entries", 0))
-            - int(photo_gc_summary.get("total_entries", 0)),
-            "size_bytes_diff": int(bilder_summary.get("total_size_bytes", 0))
-            - int(photo_gc_summary.get("total_size_bytes", 0)),
+            "file_count_diff": bilder_summary["total_files"] - photo_gc_summary["total_files"],
+            "bytes_diff": bilder_summary["total_bytes"] - photo_gc_summary["total_bytes"],
         },
         "diff_counts": diff_counts,
     }

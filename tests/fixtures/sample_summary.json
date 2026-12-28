@@ -3,29 +3,26 @@
   "source": "bilder",
   "generated_at": "2026-12-28T03:00:00Z",
   "mode": "summary",
-  "summary": {
-    "total_entries": 112450,
-    "total_size_bytes": 482345678912,
-    "hashed_entries": 112450,
-    "last_modified": "2026-12-27T21:14:09Z",
-    "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-    "by_status": {
-      "active": {
-        "count": 111800,
-        "size_bytes": 480100000000
-      },
-      "quarantined": {
-        "count": 420,
-        "size_bytes": 1500000000
-      },
-      "deleted": {
-        "count": 215,
-        "size_bytes": 700000000
-      },
-      "missing": {
-        "count": 15,
-        "size_bytes": 45678912
-      }
+  "total_files": 112450,
+  "total_bytes": 482345678912,
+  "digest_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "last_modified": "2026-12-27T21:14:09Z",
+  "by_status": {
+    "active": {
+      "count": 111800,
+      "size_bytes": 480100000000
+    },
+    "quarantined": {
+      "count": 420,
+      "size_bytes": 1500000000
+    },
+    "deleted": {
+      "count": 215,
+      "size_bytes": 700000000
+    },
+    "missing": {
+      "count": 15,
+      "size_bytes": 45678912
     }
   }
 }

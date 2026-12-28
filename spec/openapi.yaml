@@ -80,25 +80,23 @@ paths:
                     source: bilder
                     generated_at: "2026-12-28T03:00:00Z"
                     mode: summary
-                    summary:
-                      total_entries: 112450
-                      total_size_bytes: 482345678912
-                      hashed_entries: 112450
-                      last_modified: "2026-12-27T21:14:09Z"
-                      fingerprint: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-                      by_status:
-                        active:
-                          count: 111800
-                          size_bytes: 480100000000
-                        quarantined:
-                          count: 420
-                          size_bytes: 1500000000
-                        deleted:
-                          count: 215
-                          size_bytes: 700000000
-                        missing:
-                          count: 15
-                          size_bytes: 45678912
+                    total_files: 112450
+                    total_bytes: 482345678912
+                    digest_sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                    last_modified: "2026-12-27T21:14:09Z"
+                    by_status:
+                      active:
+                        count: 111800
+                        size_bytes: 480100000000
+                      quarantined:
+                        count: 420
+                        size_bytes: 1500000000
+                      deleted:
+                        count: 215
+                        size_bytes: 700000000
+                      missing:
+                        count: 15
+                        size_bytes: 45678912
                 full:
                   summary: Paginated full index response
                   value:
@@ -106,6 +104,9 @@ paths:
                     source: photo-gc
                     generated_at: "2026-12-28T03:00:05Z"
                     mode: full
+                    total_files: 112450
+                    total_bytes: 482345678912
+                    digest_sha256: null
                     since: null
                     pagination:
                       cursor: null
@@ -120,7 +121,8 @@ paths:
                         size_bytes: 3145728
                         sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                         status: active
-                        status_reason: null
+                        is_canonical: true
+                        reason: null
                         mime_type: "image/jpeg"
                         first_seen_at: "2024-01-15T10:20:30Z"
                         updated_at: "2026-12-20T08:00:00Z"
@@ -130,7 +132,8 @@ paths:
                         size_bytes: 2097152
                         sha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
                         status: quarantined
-                        status_reason: "duplicate_sha256"
+                        is_canonical: false
+                        reason: "duplicate_sha256"
                         mime_type: "image/heic"
                         first_seen_at: "2024-01-16T11:00:00Z"
                         updated_at: "2026-12-21T09:30:00Z"

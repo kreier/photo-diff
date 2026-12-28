@@ -9,7 +9,8 @@
     "schema_version",
     "source",
     "generated_at",
-    "mode"
+    "total_files",
+    "total_bytes"
   ],
   "properties": {
     "schema_version": {
@@ -19,9 +20,7 @@
     },
     "source": {
       "type": "string",
-      "minLength": 1,
-      "pattern": "^[a-z0-9][a-z0-9_-]*$",
-      "examples": [
+      "enum": [
         "bilder",
         "photo-gc"
       ],
@@ -40,6 +39,24 @@
       ],
       "description": "Response mode: aggregate 'summary' or paginated/delta 'full' entry list."
     },
+    "total_files": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Total number of tracked files/entries across the index."
+    },
+    "total_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Sum of size_bytes across all tracked files/entries."
+    },
+    "digest_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "Optional lowercase SHA-256 digest summarizing the current index state for fast summary parity checks."
+    },
     "since": {
       "type": [
         "string",
@@ -48,8 +65,38 @@
       "format": "date-time",
       "description": "Echoed ISO 8601 lower bound when queried with ?since=<ISO8601>."
     },
-    "summary": {
-      "$ref": "#/$defs/summary"
+    "last_modified": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Most recent entry updated_at timestamp in the index."
+    },
+    "by_status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active",
+        "quarantined",
+        "deleted",
+        "missing"
+      ],
+      "properties": {
+        "active": {
+          "$ref": "#/$defs/statusBucket"
+        },
+        "quarantined": {
+          "$ref": "#/$defs/statusBucket"
+        },
+        "deleted": {
+          "$ref": "#/$defs/statusBucket"
+        },
+        "missing": {
+          "$ref": "#/$defs/statusBucket"
+        }
+      },
+      "description": "Optional per-status count and byte-size breakdown."
     },
     "pagination": {
       "$ref": "#/$defs/pagination"
@@ -59,12 +106,15 @@
       "items": {
         "$ref": "#/$defs/entry"
       },
-      "description": "Photo library index entries (present only in mode 'full')."
+      "description": "Photo library index entries (present in full/delta responses; omitted in summary responses)."
     }
   },
   "allOf": [
     {
       "if": {
+        "required": [
+          "mode"
+        ],
         "properties": {
           "mode": {
             "const": "summary"
@@ -72,9 +122,6 @@
         }
       },
       "then": {
-        "required": [
-          "summary"
-        ],
         "not": {
           "required": [
             "entries"
@@ -84,6 +131,9 @@
     },
     {
       "if": {
+        "required": [
+          "mode"
+        ],
         "properties": {
           "mode": {
             "const": "full"
@@ -123,72 +173,6 @@
         "size_bytes": {
           "type": "integer",
           "minimum": 0
-        }
-      }
-    },
-    "summary": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "total_entries",
-        "total_size_bytes",
-        "by_status"
-      ],
-      "properties": {
-        "total_entries": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Total number of tracked entries across all statuses."
-        },
-        "total_size_bytes": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Sum of size_bytes across all tracked entries."
-        },
-        "hashed_entries": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Number of entries that have a computed SHA-256 digest."
-        },
-        "last_modified": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "format": "date-time",
-          "description": "Most recent entry updated_at timestamp in the index."
-        },
-        "fingerprint": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "pattern": "^[a-f0-9]{64}$",
-          "description": "Optional lowercase SHA-256 digest summarizing the current index state for fast equality checks."
-        },
-        "by_status": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "active",
-            "quarantined",
-            "deleted",
-            "missing"
-          ],
-          "properties": {
-            "active": {
-              "$ref": "#/$defs/statusBucket"
-            },
-            "quarantined": {
-              "$ref": "#/$defs/statusBucket"
-            },
-            "deleted": {
-              "$ref": "#/$defs/statusBucket"
-            },
-            "missing": {
-              "$ref": "#/$defs/statusBucket"
-            }
-          }
         }
       }
     },
@@ -239,8 +223,8 @@
       "required": [
         "path",
         "size_bytes",
-        "status",
-        "updated_at"
+        "sha256",
+        "status"
       ],
       "properties": {
         "id": {
@@ -273,12 +257,16 @@
             "null"
           ],
           "pattern": "^[a-f0-9]{64}$",
-          "description": "Optional lowercase SHA-256 content digest for integrity checks and reappearing duplicate tracking."
+          "description": "Lowercase SHA-256 content digest (or null if not yet computed) for integrity checks and reappearing duplicate tracking."
         },
         "status": {
           "$ref": "#/$defs/status"
         },
-        "status_reason": {
+        "is_canonical": {
+          "type": "boolean",
+          "description": "Optional flag indicating whether this entry is the canonical copy for its content hash."
+        },
+        "reason": {
           "type": [
             "string",
             "null"
@@ -301,7 +289,10 @@
           "description": "UTC ISO 8601 timestamp when the entry was first indexed."
         },
         "updated_at": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "date-time",
           "description": "UTC ISO 8601 timestamp of the most recent index update for this entry."
         }

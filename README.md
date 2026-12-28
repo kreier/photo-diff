@@ -110,7 +110,13 @@ Never commit `.env`, real URLs, tokens, or `out/details.json`.
 5. **Dry-run with local fixtures (no live APIs required)**
 
    ```bash
-   python src/compare.py \
+   python src/compare.py --dry-run
+   ```
+
+   You can also pass explicit local files:
+
+   ```bash
+   python src/compare.py --dry-run \
      --bilder-file tests/fixtures/sample_index.json \
      --photo-gc-file tests/fixtures/sample_index.json
    ```

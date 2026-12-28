@@ -49,7 +49,7 @@ Both repositories should treat `spec/index.schema.json` and `spec/openapi.yaml` 
    - Python (`kreier/bilder`): run `tests/validate_endpoint.py` or use `jsonschema` (`Draft202012Validator`).
    - Node.js (`kreier/photo-gc`): use `ajv` (`ajv/dist/2020`) with `ajv-formats`.
 3. **Implement all query modes** on `GET /api/v1/index`:
-   - `?summary=true` — Cheap aggregate counts, byte totals, per-status breakdown, and optional `fingerprint`. Must **not** scan every Firestore document if cached/aggregated metadata is available.
+   - `?summary=true` — Cheap aggregate counts (`total_files`, `total_bytes`), optional `by_status` breakdown, and optional `digest_sha256`. Must **not** scan every Firestore document if cached/aggregated metadata is available.
    - `?since=<ISO8601>` — Delta query returning entries with `updated_at >= since`.
    - `?cursor=<token>&limit=<n>` — Paginated full or delta fetch to stay within Firestore free-tier read quotas and DS216+II memory limits.
 4. **Follow path & hash conventions**:
@@ -60,8 +60,9 @@ Both repositories should treat `spec/index.schema.json` and `spec/openapi.yaml` 
 
 ## Comparator Conventions (`src/compare.py`)
 
-- Always query `?summary=true` on both APIs first.
-- Skip full/delta fetches when summaries match (matching `fingerprint` when both provide one, or matching counts + total size + per-status breakdown).
+- Always query `?summary=true` on both APIs first and validate payloads against `spec/index.schema.json` before diffing.
+- Skip full/delta fetches when summaries match (matching `digest_sha256` when both provide one, or matching `total_files`, `total_bytes`, and `by_status` breakdown).
+- Support `--dry-run` (defaults to local synthetic fixtures) for credential-free verification.
 - When mismatched, fetch delta (`?since=`) if `--since` is provided or a previous state timestamp is available; otherwise paginate through the full index using `next_cursor`.
 - Write `out/status.json` with **aggregate statistics only** (zero filenames, zero paths, zero hashes, zero URLs).
 - Write `out/details.json` with per-entry diffs (`missing_in_photo_gc`, `extra_in_photo_gc`, `hash_mismatches`, `status_drift`, `size_mismatches`) strictly for auth-gated consumption.
@@ -72,4 +73,5 @@ Both repositories should treat `spec/index.schema.json` and `spec/openapi.yaml` 
 pip install -r requirements.txt
 python tests/validate_endpoint.py tests/fixtures/sample_summary.json
 python tests/validate_endpoint.py tests/fixtures/sample_index.json
+python src/compare.py --dry-run
 ```
